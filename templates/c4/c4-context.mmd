@@ -1,0 +1,13 @@
+C4Context
+    title System Context Diagram — {System Name}
+
+    %% Replace placeholders with your actual system, users, and external dependencies
+
+    Person(user, "Primary User", "Description of the primary user")
+
+    System(system, "{System Name}", "Brief description of what the system does")
+
+    System_Ext(extService, "External Service", "e.g., payment gateway, email provider")
+
+    Rel(user, system, "Uses")
+    Rel(system, extService, "Calls", "HTTPS/JSON")
