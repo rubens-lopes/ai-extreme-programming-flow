@@ -5,3 +5,6 @@
 .idea/
 .vs/
 .vscode/
+
+# Superpowers working documents (specs, plans, brainstorms)
+docs/superpowers/

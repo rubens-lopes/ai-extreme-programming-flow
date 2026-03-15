@@ -17,6 +17,7 @@ mkdir -p .claude/skills/process docs/adr docs/c4
 cp -r .build/templates/skills/process/* .claude/skills/process/
 cp .build/templates/adr/ADR-TEMPLATE.md docs/adr/
 cp .build/templates/c4/*.mmd docs/c4/
+cp .build/templates/gitignore/.gitignore.template .gitignore
 cp .build/Directory.Build.props .
 cp .build/.editorconfig .
 ```
@@ -50,6 +51,7 @@ git commit -m "chore: update .build submodule to latest"
 | `templates/adr/` | ADR template (numbered markdown format) |
 | `templates/c4/` | C4 Context and Container diagram starters (Mermaid `.mmd`) |
 | `templates/env/` | `.env.example` template with documented placeholder variables |
+| `templates/gitignore/` | `.gitignore.template` — starter `.gitignore` for consuming projects |
 | `templates/claude/` | `CLAUDE-TEMPLATE.md` — starter for the project's `CLAUDE.md` |
 | `Directory.Build.props` | Shared MSBuild properties (TreatWarningsAsErrors, etc.) |
 | `.editorconfig` | Code style conventions for .NET projects |

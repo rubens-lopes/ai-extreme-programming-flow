@@ -1,0 +1,24 @@
+.DS_Store
+*.swp
+*.swo
+*~
+.idea/
+.vs/
+.vscode/
+
+# Environment (secrets)
+.env
+
+# Superpowers working documents (specs, plans, brainstorms)
+docs/superpowers/
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+
+# Node / Frontend
+node_modules/
+dist/
+.pnpm-store/

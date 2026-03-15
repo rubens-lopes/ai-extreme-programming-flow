@@ -434,6 +434,8 @@ ai-extreme-programming-flow/                           ← repo root (mounted as
       c4-container.mmd
     env/
       .env.example
+    gitignore/
+      .gitignore.template
     claude/
       CLAUDE-TEMPLATE.md
   Directory.Build.props
@@ -450,6 +452,7 @@ cp .build/templates/env/.env.example .env.example
 cp -r .build/templates/skills/process/ .claude/skills/process/
 cp .build/templates/adr/ADR-TEMPLATE.md docs/adr/
 cp .build/templates/c4/*.mmd docs/c4/
+cp .build/templates/gitignore/.gitignore.template .gitignore
 ```
 
 ### Rules
