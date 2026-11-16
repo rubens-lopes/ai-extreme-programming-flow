@@ -1,0 +1,65 @@
+name: Cabeçalhos
+
+# Todo arquivo que os projetos copiam começa com
+#   .build v<versão> · <caminho de origem>
+# e é por essa versão que o projeto descobre que a cópia dele ficou para trás.
+# Arquivo alterado sem a versão nova no cabeçalho deixaria a mudança invisível.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  versao-no-cabecalho:
+    name: Versão no Cabeçalho
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Conferir os cabeçalhos
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          VERSAO=$(tr -d '[:space:]' < VERSION)
+          MARCA='\.build v[0-9]+\.[0-9]+\.[0-9]+ · [^ "]+'
+          ERROS=0
+          ALTERADOS=0
+
+          ler() { head -12 "$1" | grep -oE "$MARCA" | head -1 || true; }
+
+          # O caminho escrito no cabeçalho é o do próprio arquivo.
+          while IFS= read -r ARQUIVO; do
+            CABECALHO=$(ler "$ARQUIVO")
+            [ -n "$CABECALHO" ] || continue
+            CAMINHO=${CABECALHO##* · }
+            if [ "$CAMINHO" != "$ARQUIVO" ]; then
+              echo "::error file=$ARQUIVO::O cabeçalho aponta para '$CAMINHO'; o arquivo é '$ARQUIVO'."
+              ERROS=$((ERROS + 1))
+            fi
+          done < <(git ls-files fluxo.md perfis templates)
+
+          # Arquivo alterado neste PR carrega a versão do arquivo VERSION.
+          while IFS= read -r ARQUIVO; do
+            [ -f "$ARQUIVO" ] || continue
+            CABECALHO=$(ler "$ARQUIVO")
+            [ -n "$CABECALHO" ] || continue
+            ALTERADOS=$((ALTERADOS + 1))
+            NO_ARQUIVO=$(echo "$CABECALHO" | sed -E 's/^\.build v([0-9.]+) .*/\1/')
+            if [ "$NO_ARQUIVO" != "$VERSAO" ]; then
+              echo "::error file=$ARQUIVO::O arquivo mudou, mas o cabeçalho diz v$NO_ARQUIVO. Troque para v$VERSAO."
+              ERROS=$((ERROS + 1))
+            fi
+          done < <(git diff --name-only --diff-filter=AM "$BASE"...HEAD -- fluxo.md perfis templates)
+
+          # Mudança em arquivo copiável pede versão nova.
+          if [ "$ALTERADOS" -gt 0 ] && git rev-parse -q --verify "refs/tags/v$VERSAO" >/dev/null; then
+            echo "::error file=VERSION::A tag v$VERSAO já existe. Suba a versão em VERSION e nos cabeçalhos dos arquivos alterados."
+            ERROS=$((ERROS + 1))
+          fi
+
+          [ "$ERROS" -eq 0 ] || exit 1
+          echo "$ALTERADOS arquivo(s) com cabeçalho alterado(s), todos na v$VERSAO."
