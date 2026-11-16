@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "{Nome do sistema}",
+    "subtitle": "Pessoas, contêineres e sistemas externos",
+    "output": "sistema.html",
+    "locale": "pt-BR",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    { "id": "pessoa", "type": "external", "label": "Pessoa usuária", "sublabel": "navegador ou celular", "pos": [40, 240], "size": [150, 64] },
+    { "id": "web", "type": "frontend", "label": "Aplicação web", "sublabel": "SPA", "pos": [290, 240], "size": [150, 64] },
+    { "id": "api", "type": "backend", "label": "API", "sublabel": ".NET, Minimal API", "pos": [540, 240], "size": [150, 64] },
+    { "id": "banco", "type": "database", "label": "Banco de dados", "sublabel": "PostgreSQL", "pos": [790, 240], "size": [150, 64] },
+    { "id": "externo", "type": "external", "label": "Serviço externo", "sublabel": "pagamento, mensagem, e-mail", "pos": [540, 60], "size": [150, 64] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "{Nome do sistema}", "wraps": ["web", "api", "banco"] }
+  ],
+  "connections": [
+    { "id": "pessoa-web", "from": "pessoa", "to": "web", "label": "HTTPS", "variant": "emphasis" },
+    { "id": "web-api", "from": "web", "to": "api", "label": "JSON" },
+    { "id": "api-banco", "from": "api", "to": "banco", "label": "SQL" },
+    { "id": "api-externo", "from": "api", "to": "externo", "label": "HTTPS", "variant": "dashed", "fromSide": "top", "toSide": "bottom" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Interface", "items": ["O que a pessoa usa e por onde entra"] },
+    { "dot": "emerald", "title": "Aplicação", "items": ["Contextos do domínio dentro da API", "Um schema por contexto no banco"] },
+    { "dot": "rose", "title": "Fora do sistema", "items": ["Cada integração externa e para que serve"] }
+  ]
+}
