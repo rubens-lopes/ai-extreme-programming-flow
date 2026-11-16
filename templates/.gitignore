@@ -1,0 +1,32 @@
+.DS_Store
+*.swp
+*.swo
+*~
+.idea/
+.vs/
+.vscode/
+
+# Segredos
+.env
+
+# Claude Code: worktrees e configuração local
+.claude/worktrees/
+.claude/settings.local.json
+
+# archify: pasta de trabalho e HTML gerado (a fonte é o JSON)
+.archify/
+docs/arquitetura/.saida/
+
+# Resultados do E2E
+e2e-results/
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+
+# Node / frontend
+node_modules/
+dist/
+.pnpm-store/
