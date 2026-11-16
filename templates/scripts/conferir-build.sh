@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# .build v3.0.0 · templates/scripts/conferir-build.sh
+# .build v3.0.2 · templates/scripts/conferir-build.sh
 #
 # Lista as cópias do .build que ficaram para trás.
 #
@@ -10,7 +10,10 @@
 # fixado, e acusa as cópias cuja versão é diferente.
 #
 # A origem é lida dos objetos git do submódulo, não da pasta .build: numa
-# worktree a pasta vem vazia.
+# worktree a pasta vem vazia. O git guarda o clone do submódulo por worktree
+# (.git/worktrees/<nome>/modules/), então o script procura primeiro o da
+# worktree atual e depois o do checkout principal, e usa o que tiver o commit
+# fixado.
 #
 # Uso: Scripts/conferir-build.sh [--silencioso]
 # Saída: 0 = em dia, ou não deu para conferir; 1 = há cópia defasada.
@@ -31,10 +34,16 @@ fi
 
 nome="$(git config -f .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null \
   | awk '$2 == ".build" { sub(/^submodule\./, "", $1); sub(/\.path$/, "", $1); print $1 }')"
-comum="$(git rev-parse --path-format=absolute --git-common-dir)"
-origem="$comum/modules/${nome:-.build}"
-if ! git --git-dir="$origem" cat-file -e "$fixado^{commit}" 2>/dev/null; then
-  dizer "O commit fixado do .build não está disponível. No checkout principal, rode: git submodule update --init"
+origem=""
+for dir in "$(git rev-parse --path-format=absolute --git-dir)" \
+           "$(git rev-parse --path-format=absolute --git-common-dir)"; do
+  if git --git-dir="$dir/modules/${nome:-.build}" cat-file -e "$fixado^{commit}" 2>/dev/null; then
+    origem="$dir/modules/${nome:-.build}"
+    break
+  fi
+done
+if [ -z "$origem" ]; then
+  dizer "O commit fixado do .build não está disponível. Rode git submodule update --init nesta worktree ou no checkout principal."
   exit 0
 fi
 

@@ -2,6 +2,10 @@
 
 O que mudou em cada versão e por quê.
 
+## v3.0.2
+
+- **`conferir-build.sh` funciona dentro de worktree.** O git guarda o clone do submódulo de cada worktree em `.git/worktrees/<nome>/modules/`, mas o script só procurava no do checkout principal. Numa worktree, ele caía no aviso de commit indisponível e saía com 0; como as sessões trabalham em worktree, o hook de início de sessão nunca acusava cópia defasada. Agora o script procura primeiro o clone da worktree atual e depois o do checkout principal.
+
 ## v3.0.1
 
 - **`Sync Staging` apaga os runs fantasmas do PR de sync.** O PR aberto pelo `GITHUB_TOKEN` não roda workflow, mas o GitHub cria os runs de `pull_request` mesmo assim: ficam parados, sem nenhum job, e viram `failure` quando o auto-merge entra. No FofuKilos foram 20 runs vermelhos em três dias, todos alarme falso, porque os checks do PR são os do push na `main`, no mesmo commit. O workflow passa a apagar, depois da espera pelo merge, os runs da branch de sync disparados pelo bot que não têm job, e para isso ganha `actions: write`. Run que rodou de verdade, como o que vem depois do "Update branch", fica.
