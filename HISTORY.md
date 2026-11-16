@@ -2,6 +2,10 @@
 
 O que mudou em cada versão e por quê.
 
+## v3.0.3
+
+- **O hook de início de sessão inicializa o `.build` na worktree.** O `git worktree add` não inicializa submódulos, então o clone da worktree começava vazio e o `conferir-build.sh` dependia do clone do checkout principal, que fica defasado quando ninguém roda `git submodule update` lá. Quando a sessão está numa worktree e o clone dela não tem o commit fixado, o `aviso-inicio-sessao.sh` roda `git submodule update --init .build` (até 30 segundos). Sem rede, ele avisa e segue com o clone do checkout principal.
+
 ## v3.0.2
 
 - **`conferir-build.sh` funciona dentro de worktree.** O git guarda o clone do submódulo de cada worktree em `.git/worktrees/<nome>/modules/`, mas o script só procurava no do checkout principal. Numa worktree, ele caía no aviso de commit indisponível e saía com 0; como as sessões trabalham em worktree, o hook de início de sessão nunca acusava cópia defasada. Agora o script procura primeiro o clone da worktree atual e depois o do checkout principal.
