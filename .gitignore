@@ -8,3 +8,6 @@
 
 # Superpowers working documents (specs, plans, brainstorms)
 docs/superpowers/
+
+# Worktrees do Claude Code
+.claude/worktrees/
