@@ -1,4 +1,4 @@
-# .build v3.0.0 · templates/workflows/sync-staging.yml
+# .build v3.0.1 · templates/workflows/sync-staging.yml
 name: Sync Staging
 
 # Todo merge na main (release, hotfix ou entrega avulsa) cria commits que a
@@ -21,6 +21,7 @@ jobs:
     name: Abrir PR de Sync
     runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: write
       pull-requests: write
     env:
@@ -79,3 +80,23 @@ jobs:
             sleep 30
           done
           echo "::notice::O PR de sync não foi mesclado em 20 minutos (esperando o Update branch?). A branch $SYNC_BRANCH fica e é reaproveitada no próximo sync."
+
+      # O PR aberto pelo GITHUB_TOKEN não roda workflow, mas o GitHub cria os
+      # runs de pull_request mesmo assim: ficam parados, sem nenhum job, e viram
+      # "failure" quando o PR é mesclado. Os checks que valem são os do push na
+      # main, no mesmo commit. Esses runs só poluem a aba Actions com alarme
+      # falso, então são apagados. Só sai run do bot sem nenhum job; o que
+      # rodou de verdade (ex.: depois do "Update branch") fica. Sobra de um sync
+      # anterior que não terminou é apagada aqui também.
+      - name: Apagar os runs fantasmas do PR de sync
+        run: |
+          sleep 15
+          gh api "repos/$REPO/actions/runs?branch=$SYNC_BRANCH&event=pull_request&status=completed&per_page=100" \
+            --jq '.workflow_runs[] | select(.triggering_actor.login == "github-actions[bot]") | .id' |
+          while read -r RUN; do
+            JOBS=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '.total_count')
+            if [ "$JOBS" = "0" ]; then
+              gh api -X DELETE "repos/$REPO/actions/runs/$RUN" --silent
+              echo "Run $RUN apagado (sem jobs)."
+            fi
+          done
