@@ -1,0 +1,109 @@
+# .build v3.0.0 · templates/workflows/status-project.yml
+name: Status no Project
+
+# Leva para o GitHub Project o Status das issues citadas com "Refs #N" no corpo
+# de um PR para a staging:
+#   PR aberto ou reaberto → STATUS_ABERTO   (rede de segurança: a skill
+#                                            `entrega` já muda ao criar a branch)
+#   PR mesclado           → STATUS_MESCLADO
+# PR fechado sem merge não mexe em nada. A release staging → main fecha as
+# issues com "Closes #N", e a automação "Item closed" do Project leva o item
+# para Done.
+#
+# Segredo PROJECT_TOKEN: PAT classic só com o escopo `project`. O GITHUB_TOKEN
+# lê a issue no repositório, mas não alcança Project de usuário, e o token
+# fine-grained não tem permissão para Projects de usuário. Sem o escopo `repo`,
+# o PAT vê os itens do Project mas não a issue de cada um, por isso o item é
+# achado pelo título.
+on:
+  pull_request:
+    types: [opened, reopened, closed]
+    branches: [staging]
+
+jobs:
+  mover-issues:
+    name: Mover Issues
+    if: github.event.action != 'closed' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      issues: read
+    env:
+      # ADAPTE: número do Project e nomes das opções do campo Status.
+      # Project de organização: troque `user(login:` por `organization(login:`
+      # nas duas consultas abaixo.
+      PROJECT_NUMBER: 1
+      STATUS_ABERTO: In Progress
+      STATUS_MESCLADO: Em staging
+
+      REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      OWNER: ${{ github.repository_owner }}
+      REPO: ${{ github.event.repository.name }}
+      ACAO: ${{ github.event.action }}
+      CORPO: ${{ github.event.pull_request.body }}
+    steps:
+      - name: Mover as issues citadas
+        run: |
+          if [ -z "$PROJECT_TOKEN" ]; then
+            echo "::error::Segredo PROJECT_TOKEN ausente: PAT classic só com o escopo 'project'."
+            exit 1
+          fi
+          if [ "$ACAO" = "closed" ]; then STATUS="$STATUS_MESCLADO"; else STATUS="$STATUS_ABERTO"; fi
+
+          ISSUES=$(printf '%s' "$CORPO" | grep -oiE '\brefs #[0-9]+' | grep -oE '[0-9]+' | sort -un || true)
+          if [ -z "$ISSUES" ]; then
+            echo "Nenhum 'Refs #N' no corpo do PR."
+            exit 0
+          fi
+
+          CAMPO=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f owner="$OWNER" -F number="$PROJECT_NUMBER" -f query='
+            query($owner: String!, $number: Int!) {
+              user(login: $owner) { projectV2(number: $number) {
+                id
+                field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } }
+              } }
+            }')
+          PROJECT_ID=$(jq -r '.data.user.projectV2.id' <<< "$CAMPO")
+          FIELD_ID=$(jq -r '.data.user.projectV2.field.id' <<< "$CAMPO")
+          OPTION_ID=$(jq -r --arg s "$STATUS" '.data.user.projectV2.field.options[] | select(.name == $s) | .id' <<< "$CAMPO")
+          if [ -z "$OPTION_ID" ]; then
+            echo "::error::O campo Status do Project não tem a opção '$STATUS'."
+            exit 1
+          fi
+
+          ITENS=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql --paginate -f owner="$OWNER" -F number="$PROJECT_NUMBER" -f query='
+            query($owner: String!, $number: Int!, $endCursor: String) {
+              user(login: $owner) { projectV2(number: $number) {
+                items(first: 100, after: $endCursor) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { id type fieldValueByName(name: "Title") { ... on ProjectV2ItemFieldTextValue { text } } }
+                }
+              } }
+            }' --jq '.data.user.projectV2.items.nodes[] | select(.type == "ISSUE") | {id, title: .fieldValueByName.text}' | jq -s '.')
+
+          for N in $ISSUES; do
+            ISSUE=$(GH_TOKEN="$REPO_TOKEN" gh api "repos/$OWNER/$REPO/issues/$N" 2>/dev/null || true)
+            if [ -z "$ISSUE" ] || jq -e 'has("pull_request")' <<< "$ISSUE" > /dev/null; then
+              echo "::warning::#$N não é uma issue deste repositório; ignorada."
+              continue
+            fi
+            if [ "$(jq -r '.state' <<< "$ISSUE")" != "open" ]; then
+              echo "#$N está fechada; status mantido."
+              continue
+            fi
+            TITULO=$(jq -r '.title' <<< "$ISSUE")
+            ACHADOS=$(jq -r --arg t "$TITULO" '[.[] | select(.title == $t) | .id]' <<< "$ITENS")
+            if [ "$(jq 'length' <<< "$ACHADOS")" != "1" ]; then
+              echo "::warning::#$N: $(jq 'length' <<< "$ACHADOS") item(ns) no Project com o título \"$TITULO\"; mude o status à mão."
+              continue
+            fi
+            ITEM_ID=$(jq -r '.[0]' <<< "$ACHADOS")
+            GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$PROJECT_ID" -f item="$ITEM_ID" -f field="$FIELD_ID" -f option="$OPTION_ID" -f query='
+              mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
+                updateProjectV2ItemFieldValue(input: {
+                  projectId: $project, itemId: $item, fieldId: $field,
+                  value: { singleSelectOptionId: $option }
+                }) { projectV2Item { id } }
+              }' --silent
+            echo "#$N → $STATUS"
+          done

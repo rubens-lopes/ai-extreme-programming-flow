@@ -1,0 +1,81 @@
+# .build v3.0.0 · templates/workflows/sync-staging.yml
+name: Sync Staging
+
+# Todo merge na main (release, hotfix ou entrega avulsa) cria commits que a
+# staging não tem. Sem eles, o PR staging → main seguinte fica bloqueado como
+# desatualizado. Este workflow abre o PR chore/sync-main → staging e liga o
+# auto-merge.
+#
+# Exige no repositório: "Allow auto-merge" e "Allow GitHub Actions to create
+# and approve pull requests".
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: sync-staging
+  cancel-in-progress: true
+
+jobs:
+  abrir-pr-de-sync:
+    name: Abrir PR de Sync
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      SYNC_BRANCH: chore/sync-main
+    steps:
+      - name: Ver se a staging está atrás da main
+        id: diff
+        run: |
+          AHEAD=$(gh api "repos/$REPO/compare/staging...main" --jq '.ahead_by')
+          echo "A main está $AHEAD commit(s) à frente da staging."
+          echo "ahead=$AHEAD" >> "$GITHUB_OUTPUT"
+
+      # A branch aponta para o próprio commit da main, que já carrega os checks
+      # do CI disparado pelo push: o PR não precisa de uma rodada nova.
+      - name: Apontar a branch de sync para a main
+        if: steps.diff.outputs.ahead != '0'
+        run: |
+          if gh api "repos/$REPO/git/ref/heads/$SYNC_BRANCH" --silent 2>/dev/null; then
+            gh api -X PATCH "repos/$REPO/git/refs/heads/$SYNC_BRANCH" -f sha="$GITHUB_SHA" -F force=true --silent
+          else
+            gh api -X POST "repos/$REPO/git/refs" -f ref="refs/heads/$SYNC_BRANCH" -f sha="$GITHUB_SHA" --silent
+          fi
+
+      - name: Abrir o PR
+        if: steps.diff.outputs.ahead != '0'
+        run: |
+          EXISTENTE=$(gh pr list --repo "$REPO" --base staging --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number')
+          if [ -z "$EXISTENTE" ]; then
+            gh pr create --repo "$REPO" --base staging --head "$SYNC_BRANCH" \
+              --title "chore: sincroniza a staging com a main" \
+              --body "PR automático: traz para a \`staging\` os commits que entraram na \`main\`. O merge acontece sozinho quando os checks ficarem verdes. Se aparecer como desatualizado (caso de PR direto para a \`main\`, quando a \`staging\` tem commits a mais), clique em **Update branch**."
+          fi
+
+      - name: Ligar o auto-merge
+        if: steps.diff.outputs.ahead != '0'
+        run: gh pr merge "$SYNC_BRANCH" --repo "$REPO" --auto --merge
+
+      # O GitHub não apaga a branch quando o merge é feito pelo GITHUB_TOKEN,
+      # e esse merge também não dispara outro workflow. Por isso a espera é aqui.
+      - name: Apagar a branch de sync depois do merge
+        if: steps.diff.outputs.ahead != '0'
+        run: |
+          for _ in $(seq 1 40); do
+            ESTADO=$(gh pr view "$SYNC_BRANCH" --repo "$REPO" --json state --jq '.state')
+            if [ "$ESTADO" = "MERGED" ]; then
+              gh api -X DELETE "repos/$REPO/git/refs/heads/$SYNC_BRANCH" --silent
+              echo "PR mesclado; branch $SYNC_BRANCH apagada."
+              exit 0
+            fi
+            if [ "$ESTADO" = "CLOSED" ]; then
+              echo "PR fechado sem merge; a branch fica para inspeção."
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::notice::O PR de sync não foi mesclado em 20 minutos (esperando o Update branch?). A branch $SYNC_BRANCH fica e é reaproveitada no próximo sync."
