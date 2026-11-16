@@ -54,8 +54,10 @@ while IFS=: read -r arquivo linha texto; do
     defasadas=$((defasadas + 1))
     continue
   fi
-  atual="$(git --git-dir="$origem" show "$fixado:$caminho" | head -12 \
-    | grep -oE "$cabecalho" | head -1 | sed -E 's/^\.build v([0-9.]+) .*/\1/')"
+  # sed lê a entrada inteira: com head, o git show de um arquivo grande morre
+  # por SIGPIPE e o pipefail derruba o script.
+  atual="$(git --git-dir="$origem" show "$fixado:$caminho" | sed -n '1,12p' \
+    | { grep -oE "$cabecalho" || true; } | sed -n -E '1s/^\.build v([0-9.]+) .*/\1/p')"
   if [ -n "$atual" ] && [ "$atual" != "$copia" ]; then
     echo "$arquivo: copiado na v$copia; a origem $caminho está na v$atual."
     echo "    git --git-dir=\"$origem\" diff v$copia $fixado -- $caminho"
