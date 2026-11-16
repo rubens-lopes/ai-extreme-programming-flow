@@ -1,0 +1,70 @@
+name: Versão do archify
+
+# O archify é instalado numa versão fixa (templates/arquitetura/archify.lock) e
+# nunca se atualiza sozinho. Toda semana este workflow compara o lock com a
+# última release e mantém uma única issue aberta, com a label `archify`,
+# dizendo que há versão nova. Atualizar ou não é decisão de quem lê a issue;
+# o procedimento está em templates/arquitetura/ATUALIZAR.md.
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  conferir:
+    name: Conferir Versão
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Comparar o lock com a última release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          ORIGEM: tt-a1i/archify
+        run: |
+          NO_LOCK=$(sed -n 's/^ARCHIFY_TAG=//p' templates/arquitetura/archify.lock)
+          RELEASE=$(gh api "repos/$ORIGEM/releases/latest")
+          NOVA=$(jq -r '.tag_name' <<< "$RELEASE")
+          DATA=$(jq -r '.published_at[0:10]' <<< "$RELEASE")
+          if ! [[ "$NOVA" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag inesperada na última release: '$NOVA'."
+            exit 1
+          fi
+
+          gh label create archify --repo "$REPO" --color 5319e7 \
+            --description "Versão nova do archify disponível" 2>/dev/null || true
+          ABERTA=$(gh issue list --repo "$REPO" --state open --label archify --json number --jq '.[0].number')
+
+          if [ "$NOVA" = "$NO_LOCK" ]; then
+            echo "O lock está na última release ($NO_LOCK)."
+            if [ -n "$ABERTA" ]; then
+              gh issue close "$ABERTA" --repo "$REPO" --comment "O lock já está na $NO_LOCK."
+            fi
+            exit 0
+          fi
+
+          TITULO="Atualizar o archify: $NO_LOCK → $NOVA"
+          # Só o link das notas: o texto da release é de terceiros e não entra aqui.
+          CORPO=$(cat <<CORPO
+          O lock está na \`$NO_LOCK\`. A última release do archify é a \`$NOVA\`, de $DATA.
+
+          - Notas: https://github.com/$ORIGEM/releases/tag/$NOVA
+          - Diferença: https://github.com/$ORIGEM/compare/$NO_LOCK...$NOVA
+
+          Atualize só se houver motivo: defeito que atinge os projetos, correção de segurança ou recurso de que um diagrama precisa. O procedimento está em \`templates/arquitetura/ATUALIZAR.md\`.
+
+          Esta issue é mantida pelo workflow \`Versão do archify\`: ele troca o título quando sai outra release e fecha a issue quando o lock alcança a última.
+          CORPO
+          )
+
+          if [ -n "$ABERTA" ]; then
+            gh issue edit "$ABERTA" --repo "$REPO" --title "$TITULO" --body "$CORPO"
+            echo "Issue #$ABERTA atualizada."
+          else
+            gh issue create --repo "$REPO" --title "$TITULO" --label archify --body "$CORPO"
+          fi

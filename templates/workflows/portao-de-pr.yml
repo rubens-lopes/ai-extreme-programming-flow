@@ -1,0 +1,96 @@
+# .build v3.0.0 · templates/workflows/portao-de-pr.yml
+name: Portão de PR
+
+# Regras de forma do PR que já foram descumpridas quando eram só texto:
+#   - Nome da Branch: tipo/<id-da-issue>-descricao
+#   - Citação de Issue: "Refs #N" na staging, "Closes #N" na main
+#
+# Os dois jobs entram como obrigatórios no ruleset "Branches permanentes".
+#
+# O gatilho de push na main existe por causa do Sync Staging: o PR de sync é
+# aberto pelo GITHUB_TOKEN, e PR aberto por ele não dispara workflow. A branch
+# de sync aponta para o commit da main, então os checks que valem para esse PR
+# são os da rodada de push. Nela os dois jobs são pulados, e job pulado conta
+# como aprovado. Sem este gatilho, o PR de sync ficaria esperando para sempre.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, staging]
+    types: [opened, edited, reopened, synchronize]
+
+concurrency:
+  group: portao-de-pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  nome-da-branch:
+    name: Nome da Branch
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir o padrão tipo/<id-da-issue>-descricao
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          # staging (release) e chore/sync-main (sync automático) não têm issue.
+          if [ "$BRANCH" = "staging" ] || [ "$BRANCH" = "chore/sync-main" ]; then
+            echo "A branch '$BRANCH' é isenta."
+            exit 0
+          fi
+          if echo "$BRANCH" | grep -Eq '^(feat|fix|refactor|test|docs|ci|chore|style|perf)/[0-9]+-[a-z0-9]+(-[a-z0-9]+)*$'; then
+            echo "A branch '$BRANCH' segue o padrão."
+            exit 0
+          fi
+          echo "::error::A branch '$BRANCH' não segue o padrão tipo/<id-da-issue>-descricao (ex.: feat/100-canal-feedback, fix/42-login)."
+          exit 1
+
+  citacao-de-issue:
+    name: Citação de Issue
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir como o PR cita a issue
+        env:
+          BASE: ${{ github.base_ref }}
+          BRANCH: ${{ github.head_ref }}
+          CORPO: ${{ github.event.pull_request.body }}
+        run: |
+          if [ "$BRANCH" = "chore/sync-main" ]; then
+            echo "O PR de sync é isento."
+            exit 0
+          fi
+
+          # Palavras com que o GitHub fecha issue: close, fix e resolve, com
+          # as variações, seguidas de #N, dono/repo#N ou do link da issue. Só o
+          # corpo é conferido: o GitHub não lê palavra de fechamento no título.
+          FECHA='\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+(#[0-9]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|https://github\.com/[^[:space:]]+/issues/[0-9]+)'
+          ID=$(echo "$BRANCH" | sed -nE 's#^[a-z]+/([0-9]+)-.*#\1#p')
+
+          if [ "$BASE" = "staging" ]; then
+            ACHADAS=$(printf '%s' "$CORPO" | grep -Eio "$FECHA" || true)
+            if [ -n "$ACHADAS" ]; then
+              echo "::error::PR para a staging não leva palavra de fechamento. Troque por 'Refs #N'. Encontrado: $(echo "$ACHADAS" | tr '\n' ' ')"
+              exit 1
+            fi
+            if ! printf '%s' "$CORPO" | grep -Eiq "\brefs #${ID:-[0-9]+}\b"; then
+              echo "::error::O corpo do PR precisa de uma linha 'Refs #${ID:-N}', a issue desta branch."
+              exit 1
+            fi
+            echo "Citação correta para a staging."
+            exit 0
+          fi
+
+          # PR para a main: release (a partir da staging), hotfix ou entrega avulsa.
+          if [ "$BRANCH" = "staging" ]; then
+            if ! printf '%s' "$CORPO" | grep -Eiq '\bcloses #[0-9]+\b'; then
+              echo "::error::A release precisa de uma linha 'Closes #N' por issue entregue."
+              exit 1
+            fi
+          elif ! printf '%s' "$CORPO" | grep -Eiq "\bcloses #${ID:-[0-9]+}\b"; then
+            echo "::error::PR direto para a main precisa de uma linha 'Closes #${ID:-N}', a issue desta branch."
+            exit 1
+          fi
+          echo "Citação correta para a main."
