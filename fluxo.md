@@ -1,4 +1,4 @@
-<!-- .build v3.0.0 · fluxo.md -->
+<!-- .build v3.1.0 · fluxo.md -->
 # AI Xtreme Programming Flow
 
 Versão 3.0
@@ -174,7 +174,7 @@ Projeto sem ambiente de `staging` usa o mesmo caminho com uma branch só: o PR v
 | Regra | Mecanismo | Origem no `.build` |
 |-------|-----------|--------------------|
 | Arquivo versionado só é editado numa worktree | Hook `PreToolUse` que nega a edição no checkout principal | `templates/hooks/exigir-worktree.sh` |
-| Worktree que já foi mesclada não fica para trás | Hook `SessionEnd` | `templates/hooks/limpar-worktrees.sh` |
+| Worktree que já foi mesclada não fica para trás, e o checkout principal acompanha a `origin/staging` | Hook `SessionEnd` | `templates/hooks/limpar-worktrees.sh` |
 | A sessão começa sabendo onde editar, se o archify bate com o lock e se há cópia defasada | Hook `SessionStart` | `templates/hooks/aviso-inicio-sessao.sh` |
 | Branch no padrão `tipo/<id>-descricao` | Job `Nome da Branch` | `templates/workflows/portao-de-pr.yml` |
 | `Refs #N` na `staging`, sem palavra de fechamento | Job `Citação de Issue` | `templates/workflows/portao-de-pr.yml` |
