@@ -2,6 +2,11 @@
 
 O que mudou em cada versão e por quê.
 
+## v3.1.0
+
+- **O hook de saída põe o checkout principal na `origin/staging`.** Como toda edição acontece em worktree, ninguém atualizava o checkout principal. No FofuKilos ele ficou num commit anterior aos hooks versionados; como `.claude/hooks/` estava no `.git/info/exclude`, um `git switch` posterior sobrescreveu os hooks locais sem aviso, e o `SessionEnd` passou a falhar com "No such file or directory". Agora o `limpar-worktrees.sh` faz `git fetch` (até 8 segundos, sem pedir senha) e põe o checkout principal na ponta da `origin/staging`, em HEAD destacado, seguido de `git submodule update .build`. Ele só faz isso quando o checkout já está em HEAD destacado, não tem alteração pendente, nenhum arquivo que o commit de destino passa a versionar existe no disco e nenhuma outra sessão do Claude está aberta nele. A sessão aberta é lida de `~/.claude/sessions/<pid>.json`; sem essa pasta, o hook não atualiza. Cada recusa vai para `.git/limpeza-worktrees.log`.
+- **A limpeza de worktrees compara com a origem.** O hook procurava as branches `staging` e `main` locais, que não existem no fluxo com HEAD destacado, e saía sem remover nada. Agora ele compara com a `origin/staging` (ou a `origin/main`, quando não há `staging`), depois do fetch.
+
 ## v3.0.3
 
 - **O hook de início de sessão inicializa o `.build` na worktree.** O `git worktree add` não inicializa submódulos, então o clone da worktree começava vazio e o `conferir-build.sh` dependia do clone do checkout principal, que fica defasado quando ninguém roda `git submodule update` lá. Quando a sessão está numa worktree e o clone dela não tem o commit fixado, o `aviso-inicio-sessao.sh` roda `git submodule update --init .build` (até 30 segundos). Sem rede, ele avisa e segue com o clone do checkout principal.
