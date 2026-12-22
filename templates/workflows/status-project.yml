@@ -1,4 +1,4 @@
-# .build v3.0.0 · templates/workflows/status-project.yml
+# .build v3.2.0 · templates/workflows/status-project.yml
 name: Status no Project
 
 # Leva para o GitHub Project o Status das issues citadas com "Refs #N" no corpo
@@ -10,14 +10,22 @@ name: Status no Project
 # issues com "Closes #N", e a automação "Item closed" do Project leva o item
 # para Done.
 #
-# Segredo PROJECT_TOKEN: PAT classic só com o escopo `project`. O GITHUB_TOKEN
-# lê a issue no repositório, mas não alcança Project de usuário, e o token
-# fine-grained não tem permissão para Projects de usuário. Sem o escopo `repo`,
-# o PAT vê os itens do Project mas não a issue de cada um, por isso o item é
-# achado pelo título.
+# Segredo PROJECT_TOKEN:
+#   - Repositório público: PAT classic com o escopo `project`.
+#   - Repositório privado: PAT classic com os escopos `project` e `repo` (sem
+#     `repo`, o GitHub devolve os itens do Project como REDACTED, sem tipo nem
+#     título). O GITHUB_TOKEN não alcança Project de usuário e tokens
+#     fine-grained não têm permissão para Projects de usuário. Se não quiser
+#     conceder `repo` ao PAT, dispense este workflow e mova o Status à mão.
+#
+# O item é achado primeiro pelo id da issue (addProjectV2ItemById devolve o
+# item que já existe) e, se o PAT não alcançar a issue, pelo título. Item não
+# achado ou chamada que falha deixam o job vermelho, com o diagnóstico no log.
 on:
   pull_request:
     types: [opened, reopened, closed]
+    # ADAPTE: em projeto sem staging (branch única), troque para [main] ou
+    # dispense este workflow.
     branches: [staging]
 
 jobs:
@@ -30,7 +38,7 @@ jobs:
     env:
       # ADAPTE: número do Project e nomes das opções do campo Status.
       # Project de organização: troque `user(login:` por `organization(login:`
-      # nas duas consultas abaixo.
+      # nas consultas abaixo.
       PROJECT_NUMBER: 1
       STATUS_ABERTO: In Progress
       STATUS_MESCLADO: Em staging
@@ -43,9 +51,11 @@ jobs:
       CORPO: ${{ github.event.pull_request.body }}
     steps:
       - name: Mover as issues citadas
+        shell: bash
         run: |
+          set -euo pipefail
           if [ -z "$PROJECT_TOKEN" ]; then
-            echo "::error::Segredo PROJECT_TOKEN ausente: PAT classic só com o escopo 'project'."
+            echo "::error::Segredo PROJECT_TOKEN ausente: PAT classic com escopo 'project' (e 'repo' em repositório privado)."
             exit 1
           fi
           if [ "$ACAO" = "closed" ]; then STATUS="$STATUS_MESCLADO"; else STATUS="$STATUS_ABERTO"; fi
@@ -56,14 +66,30 @@ jobs:
             exit 0
           fi
 
-          CAMPO=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f owner="$OWNER" -F number="$PROJECT_NUMBER" -f query='
+          # GraphQL com o PROJECT_TOKEN. Se o gh falhar (erro de rede, de
+          # permissão ou da consulta), anota a mensagem do GitHub no nível
+          # NIVEL (error por padrão) e devolve 1: nada de erro engolido.
+          ERRO="$RUNNER_TEMP/erro-gh.txt"
+          projeto() {
+            if ! GH_TOKEN="$PROJECT_TOKEN" gh api graphql "$@" 2> "$ERRO"; then
+              echo "::${NIVEL:-error}::PROJECT_TOKEN: $(tr '\n' ' ' < "$ERRO")" >&2
+              return 1
+            fi
+          }
+
+          CAMPO=$(projeto -f owner="$OWNER" -F number="$PROJECT_NUMBER" -f query='
             query($owner: String!, $number: Int!) {
               user(login: $owner) { projectV2(number: $number) {
                 id
+                items { totalCount }
                 field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } }
               } }
             }')
-          PROJECT_ID=$(jq -r '.data.user.projectV2.id' <<< "$CAMPO")
+          PROJECT_ID=$(jq -r '.data.user.projectV2.id // empty' <<< "$CAMPO")
+          if [ -z "$PROJECT_ID" ]; then
+            echo "::error::O PROJECT_TOKEN não enxerga o Project $PROJECT_NUMBER de $OWNER. Resposta: $CAMPO"
+            exit 1
+          fi
           FIELD_ID=$(jq -r '.data.user.projectV2.field.id' <<< "$CAMPO")
           OPTION_ID=$(jq -r --arg s "$STATUS" '.data.user.projectV2.field.options[] | select(.name == $s) | .id' <<< "$CAMPO")
           if [ -z "$OPTION_ID" ]; then
@@ -71,7 +97,7 @@ jobs:
             exit 1
           fi
 
-          ITENS=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql --paginate -f owner="$OWNER" -F number="$PROJECT_NUMBER" -f query='
+          projeto --paginate -f owner="$OWNER" -F number="$PROJECT_NUMBER" -f query='
             query($owner: String!, $number: Int!, $endCursor: String) {
               user(login: $owner) { projectV2(number: $number) {
                 items(first: 100, after: $endCursor) {
@@ -79,12 +105,23 @@ jobs:
                   nodes { id type fieldValueByName(name: "Title") { ... on ProjectV2ItemFieldTextValue { text } } }
                 }
               } }
-            }' --jq '.data.user.projectV2.items.nodes[] | select(.type == "ISSUE") | {id, title: .fieldValueByName.text}' | jq -s '.')
+            }' --jq '.data.user.projectV2.items.nodes[] | {id, type, title: .fieldValueByName.text}' > "$RUNNER_TEMP/itens.jsonl"
+          ITENS=$(jq -s '.' "$RUNNER_TEMP/itens.jsonl")
+          REDACTED=$(jq '[.[] | select(.type == "REDACTED")] | length' <<< "$ITENS")
+          # Diagnóstico sem títulos: só contagens.
+          echo "Project: $(jq -r '.data.user.projectV2.items.totalCount' <<< "$CAMPO") item(ns) no total;" \
+            "$(jq 'length' <<< "$ITENS") lido(s) pelo PROJECT_TOKEN;" \
+            "por tipo: $(jq -c 'group_by(.type) | map({(.[0].type): length}) | add // {}' <<< "$ITENS");" \
+            "sem título: $(jq '[.[] | select(.title == null)] | length' <<< "$ITENS")."
 
+          FALHAS=0
           for N in $ISSUES; do
-            ISSUE=$(GH_TOKEN="$REPO_TOKEN" gh api "repos/$OWNER/$REPO/issues/$N" 2>/dev/null || true)
-            if [ -z "$ISSUE" ] || jq -e 'has("pull_request")' <<< "$ISSUE" > /dev/null; then
-              echo "::warning::#$N não é uma issue deste repositório; ignorada."
+            if ! ISSUE=$(GH_TOKEN="$REPO_TOKEN" gh api "repos/$OWNER/$REPO/issues/$N" 2> "$ERRO"); then
+              echo "::warning::#$N não foi lida neste repositório ($(tr '\n' ' ' < "$ERRO")); ignorada."
+              continue
+            fi
+            if jq -e 'has("pull_request")' <<< "$ISSUE" > /dev/null; then
+              echo "::warning::#$N é um PR, não uma issue; ignorada."
               continue
             fi
             if [ "$(jq -r '.state' <<< "$ISSUE")" != "open" ]; then
@@ -92,13 +129,39 @@ jobs:
               continue
             fi
             TITULO=$(jq -r '.title' <<< "$ISSUE")
-            ACHADOS=$(jq -r --arg t "$TITULO" '[.[] | select(.title == $t) | .id]' <<< "$ITENS")
-            if [ "$(jq 'length' <<< "$ACHADOS")" != "1" ]; then
-              echo "::warning::#$N: $(jq 'length' <<< "$ACHADOS") item(ns) no Project com o título \"$TITULO\"; mude o status à mão."
-              continue
+            NODE_ID=$(jq -r '.node_id' <<< "$ISSUE")
+
+            # 1) Pelo id da issue: devolve o item que já existe (ou põe a issue
+            #    no Project, que de todo modo recebe toda issue nova). Exige
+            #    que o PROJECT_TOKEN enxergue a issue; se não enxergar, aviso
+            #    e segue para o título.
+            if ITEM_ID=$(NIVEL=warning projeto -f project="$PROJECT_ID" -f conteudo="$NODE_ID" -f query='
+                mutation($project: ID!, $conteudo: ID!) {
+                  addProjectV2ItemById(input: { projectId: $project, contentId: $conteudo }) { item { id } }
+                }' --jq '.data.addProjectV2ItemById.item.id') && [ -n "$ITEM_ID" ]; then
+              echo "#$N: item achado pelo id da issue."
+            else
+              # 2) Pelo título.
+              ACHADOS=$(jq -r --arg t "$TITULO" '[.[] | select(.type == "ISSUE" and .title == $t) | .id]' <<< "$ITENS")
+              QTD=$(jq 'length' <<< "$ACHADOS")
+              if [ "$QTD" = "0" ]; then
+                DICA="a issue está no Project?"
+                if [ "$REDACTED" != "0" ]; then
+                  DICA="o PROJECT_TOKEN vê $REDACTED item(ns) como REDACTED, sem tipo nem título: em repositório privado o PAT precisa dos escopos 'project' e 'repo'."
+                fi
+                echo "::error::#$N: nenhum item no Project com o título \"$TITULO\"; $DICA"
+                FALHAS=$((FALHAS + 1))
+                continue
+              fi
+              if [ "$QTD" != "1" ]; then
+                echo "::warning::#$N: $QTD itens no Project com o título \"$TITULO\"; mude o status à mão."
+                continue
+              fi
+              ITEM_ID=$(jq -r '.[0]' <<< "$ACHADOS")
+              echo "#$N: item achado pelo título."
             fi
-            ITEM_ID=$(jq -r '.[0]' <<< "$ACHADOS")
-            GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$PROJECT_ID" -f item="$ITEM_ID" -f field="$FIELD_ID" -f option="$OPTION_ID" -f query='
+
+            projeto -f project="$PROJECT_ID" -f item="$ITEM_ID" -f field="$FIELD_ID" -f option="$OPTION_ID" -f query='
               mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
                 updateProjectV2ItemFieldValue(input: {
                   projectId: $project, itemId: $item, fieldId: $field,
@@ -107,3 +170,8 @@ jobs:
               }' --silent
             echo "#$N → $STATUS"
           done
+
+          if [ "$FALHAS" != "0" ]; then
+            echo "::error::$FALHAS issue(s) sem item no Project; mude o status à mão e corrija a causa acima."
+            exit 1
+          fi

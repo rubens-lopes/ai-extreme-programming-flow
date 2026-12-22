@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# .build v3.1.0 · templates/hooks/limpar-worktrees.sh
+# .build v3.2.0 · templates/hooks/limpar-worktrees.sh
 #
 # SessionEnd, em três passos:
 #   1. git fetch, com limite de tempo, para comparar com a origem atualizada.
 #   2. Põe o checkout principal na ponta da origin/<base>, em HEAD destacado,
 #      e atualiza o submódulo .build. Só quando ele está limpo, já está em
 #      HEAD destacado e nenhuma outra sessão do Claude está aberta nele.
-#   3. Remove as worktrees de .claude/worktrees/ que não guardam mais nada:
-#      sem alteração pendente, branch contida na origin/<base> e sem trava.
+#   3. Remove as worktrees de .claude/worktrees/ e .worktrees/ que não guardam
+#      mais nada: sem alteração pendente, branch contida na origin/<base> e
+#      sem trava.
 # Nunca usa --force: na dúvida, o git recusa e nada muda.
 #
 # BASE_WORKTREES escolhe a branch base (padrão: staging; sem ela, main).
@@ -42,9 +43,9 @@ git -C "$raiz" rev-parse -q --verify "refs/remotes/$base" >/dev/null || exit 0
 case "$motivo" in prompt_input_exit|logout) poupar="" ;; *) poupar="$atual" ;; esac
 
 # Outra sessão do Claude com o diretório no checkout principal (fora de
-# .claude/worktrees/). O Claude Code guarda o pid e o diretório de cada sessão
-# aberta em <config>/sessions/<pid>.json. Sem essa pasta não dá para saber,
-# e o hook trata como se houvesse.
+# .claude/worktrees/ e .worktrees/). O Claude Code guarda o pid e o diretório
+# de cada sessão aberta em <config>/sessions/<pid>.json. Sem essa pasta não dá
+# para saber, e o hook trata como se houvesse.
 outra_sessao_no_principal() {
   local pasta=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions arquivo pid id dir
   [ -d "$pasta" ] || return 0
@@ -54,7 +55,7 @@ outra_sessao_no_principal() {
     [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || continue
     [ "$id" != "$sessao" ] || continue
     case "$dir/" in
-      "$raiz/.claude/worktrees/"*) ;;
+      "$raiz/.claude/worktrees/"*|"$raiz/.worktrees/"*) ;;
       "$raiz/"*) return 0 ;;
     esac
   done
@@ -94,7 +95,7 @@ atualizar_principal() {
 
 avaliar() {
   local caminho=$1 branch=$2 travada=$3
-  [[ "$caminho" == "$raiz/.claude/worktrees/"* ]] || return
+  [[ "$caminho" == "$raiz/.claude/worktrees/"* || "$caminho" == "$raiz/.worktrees/"* ]] || return
   [ -n "$branch" ] && [ -z "$travada" ] || return
   [ "$caminho" != "$poupar" ] || return
   [ -z "$(git -C "$caminho" status --porcelain 2>/dev/null)" ] || return

@@ -2,7 +2,7 @@
 name: backlog
 description: Registra um item do backlog como issue do GitHub, com milestone, labels e tarefas, mostrando o rascunho antes de criar. Use quando o usuário pedir para anotar, registrar ou abrir uma issue, e quando aparecer durante o trabalho algo que precisa ser feito mas está fora do escopo da tarefa atual.
 ---
-<!-- .build v3.0.0 · templates/skills/backlog/SKILL.md -->
+<!-- .build v3.2.0 · templates/skills/backlog/SKILL.md -->
 
 # Backlog
 
@@ -10,7 +10,7 @@ Toda issue passa por três etapas: inferir os campos, mostrar o rascunho, criar 
 
 ## 1. Inferir
 
-Leia a seção **Backlog** do `CLAUDE.md`: ela lista os milestones, as labels e a ordem de prioridade do projeto. Se a seção não existir, pergunte.
+Leia a seção **Backlog** do `AGENTS.md` (ou `CLAUDE.md`): ela lista os milestones, as labels e a ordem de prioridade do projeto. Se a seção não existir, pergunte.
 
 - **Milestone**: toda issue tem um. Escolha entre os que existem; se nenhum servir, proponha um novo no rascunho. Na dúvida entre dois, pergunte.
 - **Label de categoria**: uma, entre as do projeto (funcionalidade, defeito, dívida técnica, segurança, operação e assim por diante).
@@ -69,7 +69,7 @@ CORPO
 Depois de criar:
 
 1. Mostre o link.
-2. Se o projeto ordena o backlog num GitHub Project, a issue nova entra no fim da lista. Reposicione conforme a prioridade descrita no `CLAUDE.md` e diga onde ela ficou.
+2. Se o projeto ordena o backlog num GitHub Project, a issue nova entra no fim da lista. Reposicione conforme a prioridade descrita no `AGENTS.md` (ou `CLAUDE.md`) e diga onde ela ficou.
 
 ## Não faça
 

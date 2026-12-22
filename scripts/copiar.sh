@@ -2,8 +2,8 @@
 # Copia do .build para o projeto tudo o que o projeto passa a versionar.
 #
 # Uso, na raiz do projeto:
-#   .build/scripts/copiar.sh <fatias|camadas>            copia o que ainda não existe
-#   .build/scripts/copiar.sh <fatias|camadas> --forcar   sobrescreve o que já existe
+#   .build/scripts/copiar.sh <nucleo|fatias|camadas>            copia o que ainda não existe
+#   .build/scripts/copiar.sh <nucleo|fatias|camadas> --forcar   sobrescreve o que já existe
 #
 # Arquivo que já existe no projeto é mantido: a cópia do projeto pode ter
 # adaptações. Para atualizar uma cópia, use Scripts/conferir-build.sh, que diz
@@ -17,8 +17,8 @@ forcar=""
 [ "${2:-}" = "--forcar" ] && forcar=1
 
 case "$perfil" in
-  fatias|camadas) ;;
-  *) echo "Uso: .build/scripts/copiar.sh <fatias|camadas> [--forcar]" >&2; exit 2 ;;
+  nucleo|fatias|camadas) ;;
+  *) echo "Uso: .build/scripts/copiar.sh <nucleo|fatias|camadas> [--forcar]" >&2; exit 2 ;;
 esac
 if [ "$destino" = "$origem" ] || [ ! -e "$destino/.git" ]; then
   echo "Rode na raiz do projeto que consome o .build." >&2
@@ -43,18 +43,53 @@ copiar_pasta() {  # copiar_pasta <pasta no .build> <pasta no projeto>
   done < <(cd "$origem/$1" && find . -type f | sed 's|^\./||' | sort)
 }
 
+instalar_skill() {  # instalar_skill <caminho no .build> <nome da skill>
+  local nome="$2"
+  copiar_pasta "$1" ".agents/skills/$nome"
+  mkdir -p "$destino/.claude/skills"
+  local link="$destino/.claude/skills/$nome"
+  if [ -L "$link" ] || [ -e "$link" ]; then
+    if [ -n "$forcar" ]; then
+      rm -rf "$link"
+      ln -s "../../.agents/skills/$nome" "$link"
+      echo "  linkado  .claude/skills/$nome -> ../../.agents/skills/$nome"
+    else
+      echo "  mantido  .claude/skills/$nome"
+    fi
+  else
+    ln -s "../../.agents/skills/$nome" "$link"
+    echo "  linkado  .claude/skills/$nome -> ../../.agents/skills/$nome"
+  fi
+}
+
 echo "Fluxo e perfil ($perfil)"
 copiar fluxo.md docs/fluxo.md
-copiar "perfis/$perfil/README.md" docs/perfil/README.md
-copiar perfis/dotnet-comum/README.md docs/perfil/dotnet.md
-for doc in ef-core testes wolverine; do copiar "perfis/dotnet-comum/$doc.md" "docs/perfil/$doc.md"; done
-copiar perfis/dotnet-comum/Directory.Build.props Directory.Build.props
-copiar perfis/dotnet-comum/.editorconfig .editorconfig
+if [ "$perfil" != "nucleo" ]; then
+  copiar "perfis/$perfil/README.md" docs/perfil/README.md
+  copiar perfis/dotnet-comum/README.md docs/perfil/dotnet.md
+  for doc in ef-core testes wolverine; do copiar "perfis/dotnet-comum/$doc.md" "docs/perfil/$doc.md"; done
+  copiar perfis/dotnet-comum/Directory.Build.props Directory.Build.props
+  copiar perfis/dotnet-comum/.editorconfig .editorconfig
+fi
 
-echo "Skills"
-copiar_pasta templates/skills .claude/skills
-copiar_pasta "perfis/$perfil/skills" .claude/skills
-copiar templates/dominio/glossario/SKILL.md .claude/skills/glossario/SKILL.md
+echo "Skills (.agents/skills + symlinks em .claude/skills)"
+if [ "$perfil" = "nucleo" ]; then
+  for skill in backlog entrega novo-adr; do
+    instalar_skill "templates/skills/$skill" "$skill"
+  done
+else
+  for dir in "$origem"/templates/skills/*; do
+    [ -d "$dir" ] || continue
+    skill="$(basename "$dir")"
+    instalar_skill "templates/skills/$skill" "$skill"
+  done
+  for dir in "$origem/perfis/$perfil/skills"/*; do
+    [ -d "$dir" ] || continue
+    skill="$(basename "$dir")"
+    instalar_skill "perfis/$perfil/skills/$skill" "$skill"
+  done
+  instalar_skill templates/dominio/glossario glossario
+fi
 
 echo "Hooks, workflows e scripts"
 for hook in exigir-worktree limpar-worktrees aviso-inicio-sessao; do
@@ -65,20 +100,47 @@ if [ -e "$destino/.claude/settings.json" ]; then
 else
   copiar templates/hooks/settings.exemplo.json .claude/settings.json
 fi
-copiar_pasta templates/workflows .github/workflows
-copiar_pasta templates/scripts Scripts
+if [ -e "$destino/.agents/hooks.json" ]; then
+  echo "  mantido  .agents/hooks.json (junte à mão os hooks de .build/templates/hooks/hooks.antigravity.exemplo.json)"
+else
+  copiar templates/hooks/hooks.antigravity.exemplo.json .agents/hooks.json
+fi
 
-echo "ADR, diagramas e arquivos da raiz"
+if [ "$perfil" = "nucleo" ]; then
+  copiar templates/workflows/portao-de-pr.yml .github/workflows/portao-de-pr.yml
+  copiar templates/scripts/conferir-build.sh Scripts/conferir-build.sh
+  copiar templates/scripts/portao.sh Scripts/portao.sh
+else
+  copiar_pasta templates/workflows .github/workflows
+  copiar_pasta templates/scripts Scripts
+fi
+
+echo "ADR e arquivos da raiz"
 copiar templates/adr/ADR-MODELO.md docs/adr/ADR-MODELO.md
-copiar_pasta templates/arquitetura docs/arquitetura
+if [ "$perfil" != "nucleo" ]; then
+  copiar_pasta templates/arquitetura docs/arquitetura
+  copiar templates/.env.example .env.example
+fi
+copiar templates/AGENTS.md AGENTS.md
 copiar templates/CLAUDE.md CLAUDE.md
-copiar templates/.env.example .env.example
 copiar templates/.gitignore .gitignore
 
-cat <<'FIM'
+if [ "$perfil" = "nucleo" ]; then
+  cat <<'FIM'
+
+Falta fazer à mão (perfil nucleo):
+  1. Preencher AGENTS.md e ajustar os blocos ADAPTE de Scripts/portao.sh,
+     .github/workflows/portao-de-pr.yml e da skill entrega.
+  2. Adicionar o workflow de CI da sua stack (.github/workflows/ci.yml).
+  3. No GitHub: só merge commit, auto-merge, apagar branch mesclada e ruleset
+     "Branch permanente" (ou "Branches permanentes") com os jobs exigidos pelo
+     nome.
+FIM
+else
+  cat <<'FIM'
 
 Falta fazer à mão:
-  1. Preencher CLAUDE.md e a skill glossario; ajustar os blocos ADAPTE de
+  1. Preencher AGENTS.md e a skill glossario; ajustar os blocos ADAPTE de
      Scripts/portao.sh, Scripts/e2e.sh, .github/workflows/status-project.yml
      e da skill entrega.
   2. Criar uma skill de domínio por contexto, a partir de
@@ -88,3 +150,4 @@ Falta fazer à mão:
      pode criar PR, ruleset "Branches permanentes" com os jobs exigidos pelo
      nome, e o segredo PROJECT_TOKEN.
 FIM
+fi

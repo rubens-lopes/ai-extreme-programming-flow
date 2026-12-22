@@ -6,12 +6,15 @@
 .vs/
 .vscode/
 
-# Segredos
+# Segredos e configuração local de MCP
 .env
+.mcp.json
 
-# Claude Code: worktrees e configuração local
+# Worktrees e configuração local de agentes
+.worktrees/
 .claude/worktrees/
 .claude/settings.local.json
+.superpowers/
 
 # archify: pasta de trabalho e HTML gerado (a fonte é o JSON)
 .archify/
