@@ -2,6 +2,13 @@
 
 O que mudou em cada versão e por quê.
 
+## v3.2.0
+
+- **Perfil `nucleo` sem stack (#16).** `scripts/copiar.sh` passa a aceitar `nucleo` além de `fatias` e `camadas`, instalando apenas o processo (`docs/fluxo.md`), skills de processo (`backlog`, `entrega`, `novo-adr`), hooks de worktree, `portao-de-pr.yml`, `conferir-build.sh`, `portao.sh`, `ADR-MODELO.md` e arquivos da raiz — sem arquivos de .NET, Archify, E2E ou `staging`. A skill `entrega` ganha a seção de PR direto para a `main` em projetos sem `staging`.
+- **Suporte multi-agente (#16).** `templates/AGENTS.md` passa a ser o índice canônico (com `templates/CLAUDE.md` importando `@AGENTS.md`). `scripts/copiar.sh` instala as skills em `.agents/skills/` e cria symlinks relativos em `.claude/skills/`. Os hooks `exigir-worktree.sh` e `aviso-inicio-sessao.sh` detectam e respondem tanto ao protocolo do Claude Code quanto ao do Antigravity (`.agents/hooks.json`, com modelo em `templates/hooks/hooks.antigravity.exemplo.json`). `limpar-worktrees.sh` passa a reconhecer worktrees em `.worktrees/` além de `.claude/worktrees/`.
+- **Falha barulhenta e diagnóstico de `REDACTED` no `Status no Project` (#15).** `templates/workflows/status-project.yml` passa a usar `shell: bash` com `set -euo pipefail`, trata erros GraphQL sem engolir, tenta localizar o item primeiro por `addProjectV2ItemById` com `node_id` da issue, registra contagens de itens por tipo sem vazar títulos, e falha explicitamente quando `QTD == 0` indicando o escopo `repo` necessário em repositórios privados.
+- **Publicação open-source (MIT) (#16).** Adicionada `LICENSE` (MIT) e atualizada a URL do submódulo no `README.md` para HTTPS pública.
+
 ## v3.1.0
 
 - **O hook de saída põe o checkout principal na `origin/staging`.** Como toda edição acontece em worktree, ninguém atualizava o checkout principal. No FofuKilos ele ficou num commit anterior aos hooks versionados; como `.claude/hooks/` estava no `.git/info/exclude`, um `git switch` posterior sobrescreveu os hooks locais sem aviso, e o `SessionEnd` passou a falhar com "No such file or directory". Agora o `limpar-worktrees.sh` faz `git fetch` (até 8 segundos, sem pedir senha) e põe o checkout principal na ponta da `origin/staging`, em HEAD destacado, seguido de `git submodule update .build`. Ele só faz isso quando o checkout já está em HEAD destacado, não tem alteração pendente, nenhum arquivo que o commit de destino passa a versionar existe no disco e nenhuma outra sessão do Claude está aberta nele. A sessão aberta é lida de `~/.claude/sessions/<pid>.json`; sem essa pasta, o hook não atualiza. Cada recusa vai para `.git/limpeza-worktrees.log`.

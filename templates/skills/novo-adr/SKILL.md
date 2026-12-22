@@ -2,7 +2,7 @@
 name: novo-adr
 description: Cria um registro de decisão de arquitetura (ADR) numerado em docs/adr. Use quando uma escolha de tecnologia, de estrutura ou de processo não for óbvia, ou quando uma decisão antiga for substituída.
 ---
-<!-- .build v3.0.0 · templates/skills/novo-adr/SKILL.md -->
+<!-- .build v3.2.0 · templates/skills/novo-adr/SKILL.md -->
 
 # Novo ADR
 
@@ -13,7 +13,7 @@ description: Cria um registro de decisão de arquitetura (ADR) numerado em docs/
 3. Preencha as seções. Em **Alternativas consideradas**, diga por que cada uma ficou de fora. Em **Consequências**, diga em que condição a decisão seria revista.
 4. Status `Aceito`, se a decisão já foi tomada com o usuário; `Proposto`, se ainda depende de resposta.
 5. Se o ADR substitui outro, mude só o Status do antigo para `Substituído por ADR-{NNN}`. O resto do ADR antigo não muda.
-6. Atualize o que a decisão torna falso: `CLAUDE.md`, skills, `docs/perfil/`.
+6. Atualize o que a decisão torna falso: `AGENTS.md` (ou `CLAUDE.md`), skills, `docs/perfil/`.
 7. Commit: `docs(adr): ADR-{NNN} {descrição curta}`.
 
 ## Quando escrever
@@ -23,4 +23,4 @@ description: Cria um registro de decisão de arquitetura (ADR) numerado em docs/
 - Adotar uma biblioteca paga, um serviço externo ou o Wolverine.
 - Passar por cima de um portão de forma permanente.
 
-Decisão que cabe numa linha do `CLAUDE.md` e não tem alternativa séria não precisa de ADR.
+Decisão que cabe numa linha do `AGENTS.md` (ou `CLAUDE.md`) e não tem alternativa séria não precisa de ADR.

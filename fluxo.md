@@ -1,16 +1,16 @@
-<!-- .build v3.1.0 · fluxo.md -->
+<!-- .build v3.2.0 · fluxo.md -->
 # AI Xtreme Programming Flow
 
-Versão 3.0
+Versão 3.2
 
-Fluxo de desenvolvimento para projetos feitos em par com um agente de IA. Este documento descreve o processo e não prescreve stack: estrutura de pastas, fronteiras e comandos ficam no **perfil de stack** que o projeto escolhe na Fase 0 (`docs/perfil/`). O conhecimento do domínio fica nas skills de domínio do projeto.
+Fluxo de desenvolvimento para projetos feitos em par com agentes de IA. Este documento descreve o processo e não prescreve stack: projetos em .NET escolhem um **perfil de stack** na Fase 0 (`docs/perfil/`); projetos de outras stacks (frontend, Astro, Node, Go, Python etc.) usam o perfil **`nucleo`**, que traz só o processo, os hooks, os scripts e o portão de PR. O conhecimento do domínio fica nas skills de domínio do projeto.
 
 ## Princípios
 
 1. **Regra descumprida vira hook ou job de CI.** Texto serve para o que exige julgamento. Regra de forma (nome de branch, palavra no corpo do PR, onde editar) que foi descumprida uma vez sai do texto e vai para um hook ou job que recusa o erro. A lista do que já está mecanizado fica em [Quem garante cada regra](#quem-garante-cada-regra).
 2. **O projeto versiona o que usa.** O `.build` é a origem das skills, workflows, hooks e scripts; o projeto copia, adapta e versiona a sua cópia. Nada é lido do submódulo durante o trabalho: numa worktree nova ele vem vazio.
 3. **Uma issue, uma branch, uma worktree.** Toda mudança nasce de uma issue, vive numa branch `tipo/<id>-descricao` e é editada numa worktree própria. O checkout principal fica limpo para outras sessões.
-4. **Documentação no mesmo PR.** `CLAUDE.md`, skills, ADRs, diagramas e runbook mudam junto com o código que os torna verdade.
+4. **Documentação no mesmo PR.** `AGENTS.md` (e `CLAUDE.md`), skills, ADRs, diagramas e runbook mudam junto com o código que os torna verdade.
 5. **Decisão registrada.** Escolha de arquitetura que não é óbvia ganha um ADR. O ADR aceito não é editado: uma decisão nova substitui a antiga.
 6. **Portão proporcional.** A verificação local é do tamanho do diff. O CI roda tudo em todo PR e é quem decide se o PR entra.
 7. **Fronteira verificada por máquina.** O que separa um contexto do outro é conferido pelo compilador ou por um teste, conforme o perfil. Convenção sozinha não conta como fronteira.
@@ -27,7 +27,7 @@ O perfil decide o que este documento deixa em aberto:
 - skills de construção: nova feature, novo contexto, nova migration, nova integração;
 - comandos de build e de teste que o portão usa.
 
-O `.build` traz dois perfis para .NET, com o mesmo peso: `fatias` (um projeto de API, uma pasta por contexto) e `camadas` (um conjunto de projetos por contexto). A comparação está em `perfis/README.md`. A escolha é o primeiro ADR da Fase 0. Trocar de perfil depois é uma migração planejada, com ADR e issue próprios.
+O `.build` traz o perfil **`nucleo`** (sem stack: só processo, hooks, portão de PR e skills `backlog`, `entrega`, `novo-adr`) e dois perfis para .NET, com o mesmo peso: `fatias` (um projeto de API, uma pasta por contexto) e `camadas` (um conjunto de projetos por contexto). A comparação dos perfis .NET está em `perfis/README.md`. A escolha é o primeiro ADR da Fase 0. Trocar de perfil depois é uma migração planejada, com ADR e issue próprios.
 
 ## Fases
 
@@ -173,9 +173,9 @@ Projeto sem ambiente de `staging` usa o mesmo caminho com uma branch só: o PR v
 
 | Regra | Mecanismo | Origem no `.build` |
 |-------|-----------|--------------------|
-| Arquivo versionado só é editado numa worktree | Hook `PreToolUse` que nega a edição no checkout principal | `templates/hooks/exigir-worktree.sh` |
-| Worktree que já foi mesclada não fica para trás, e o checkout principal acompanha a `origin/staging` | Hook `SessionEnd` | `templates/hooks/limpar-worktrees.sh` |
-| A sessão começa sabendo onde editar, se o archify bate com o lock e se há cópia defasada | Hook `SessionStart` | `templates/hooks/aviso-inicio-sessao.sh` |
+| Arquivo versionado só é editado numa worktree | Hook `PreToolUse` (Claude Code e Antigravity) que nega a edição no checkout principal | `templates/hooks/exigir-worktree.sh` |
+| Worktree que já foi mesclada não fica para trás (`.claude/worktrees/` e `.worktrees/`), e o checkout principal acompanha a `origin/<base>` | Hook `SessionEnd` | `templates/hooks/limpar-worktrees.sh` |
+| A sessão começa sabendo onde editar, se o archify bate com o lock e se há cópia defasada | Hook `SessionStart` (Claude Code e Antigravity) | `templates/hooks/aviso-inicio-sessao.sh` |
 | Branch no padrão `tipo/<id>-descricao` | Job `Nome da Branch` | `templates/workflows/portao-de-pr.yml` |
 | `Refs #N` na `staging`, sem palavra de fechamento | Job `Citação de Issue` | `templates/workflows/portao-de-pr.yml` |
 | Nada entra em `main` ou `staging` sem PR e CI verde | Ruleset "Branches permanentes" | configuração do repositório |
@@ -246,17 +246,18 @@ Formato: `tipo(escopo): descrição`.
 
 ## Skills
 
-Cada skill é uma pasta em `.claude/skills/<nome>/` com um `SKILL.md`. Esse é o formato que o Claude Code descobre sozinho; arquivo `.md` solto numa subpasta não é carregado. A `description` diz o que a skill faz e quando usar, porque é por ela que o agente decide carregar.
+Cada skill é uma pasta em `.agents/skills/<nome>/` com um `SKILL.md` (formato canônico multi-agente), exposta ao Claude Code via symlink relativo em `.claude/skills/<nome> -> ../../.agents/skills/<nome>`. A `description` diz o que a skill faz e quando usar, porque é por ela que o agente decide carregar.
 
 | Grupo | Skills | Origem |
 |-------|--------|--------|
-| Núcleo | `novo-adr`, `validar-modelo`, `backlog`, `entrega`, `e2e`, `diagrama` | `templates/skills/` |
-| Perfil | `nova-feature`, `novo-contexto`, `nova-migration`, `nova-integracao` | `perfis/<perfil>/skills/` |
+| Núcleo (todos os perfis) | `novo-adr`, `backlog`, `entrega` | `templates/skills/` |
+| Núcleo (perfis com arquitetura/E2E) | `validar-modelo`, `e2e`, `diagrama` | `templates/skills/` |
+| Perfil (.NET) | `nova-feature`, `novo-contexto`, `nova-migration`, `nova-integracao` | `perfis/<perfil>/skills/` |
 | Domínio | `glossario` e uma `dominio-<contexto>` por contexto | escritas no projeto, a partir de `templates/dominio/` |
 
 Skill copiada é adaptada: se ela cita uma pasta ou um comando que o projeto não tem, corrija a skill no mesmo PR. Skill que descreve um projeto que não existe é pior do que não ter skill.
 
-O `CLAUDE.md` é um índice curto: identidade do projeto, convenções transversais e a tabela **Onde está o resto**, que diz qual arquivo ler antes de mexer em cada área.
+O `AGENTS.md` (importado pelo `CLAUDE.md` via `@AGENTS.md`) é um índice curto: identidade do projeto, convenções transversais e a tabela **Onde está o resto**, que diz qual arquivo ler antes de mexer em cada área.
 
 ## Diagramas
 
